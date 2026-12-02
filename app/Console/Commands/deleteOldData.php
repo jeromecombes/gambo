@@ -22,14 +22,14 @@ class deleteOldData extends Command
      *
      * @var string
      */
-    protected $signature = 'delete:data {year} {--v=false}';
+    protected $signature = 'delete:data {year-or-semester} {--v=false}';
 
     /**
      * The console command description.
      *
      * @var string
      */
-    protected $description = 'Delete data older than the specified year';
+    protected $description = 'Delete data older than the specified year or semester';
 
     /**
      * Create a new command instance.
@@ -48,10 +48,20 @@ class deleteOldData extends Command
      */
     public function handle()
     {
-        $year = $this->argument('year');
+        $period = $this->argument('year-or-semester');
         $verbos = $this->option('v') != 'false';
 
-        if (!$this->confirm("Are you sure to want deleting all data older than $year ?")) {
+        if (preg_match('/(Spring |Fall )?(\d{4})/i', $period, $matches)) {
+            $semester = strtolower($matches[1]) == 'fall ' ? 'Fall' : 'Spring';
+            $semesterInt = $semester == 'Spring' ? 1 : 2;
+            $year = $matches[2];
+            $period = $semester . ' ' . $matches[2];
+        } else {
+            $this->warn("Invalid year or semester.");
+            return 0;
+        }
+
+        if (!$this->confirm("Are you sure to want deleting all data older than $period ?")) {
             return 0;
         }
 
@@ -59,7 +69,7 @@ class deleteOldData extends Command
             $this->call('backup:run');
         }
 
-        echo "Deleting all data older than $year ...\n";
+        echo "Deleting all data older than $period ...\n";
 
         if ($verbos) {
             DB::enableQueryLog();
@@ -97,12 +107,20 @@ class deleteOldData extends Command
                 echo $model . "\n";
             }
 
-            for ($current = 2011; $current < $year; $current++) {
+            for ($current = 2011; $current <= $year; $current++) {
+                $semesters = ['Spring ', 'Fall '];
 
-                foreach (['Spring ', 'Fall '] as $elem) {
-                    $semester = $elem . $current;
+                if ($current == $year and $semester == 'Spring') {
+                    continue;
+                }
+                elseif ($current == $year) {
+                    $semesters = ['Spring '];
+                }
 
-                    $model::where('semester', $semester)
+                foreach ($semesters as $elem) {
+                    $currentSemester = $elem . $current;
+
+                    $model::where('semester', $currentSemester)
                         ->orWhereNull('semester')
                         ->delete();
                 }
@@ -169,7 +187,7 @@ class deleteOldData extends Command
 
         // Hosts
         HostAvailable::where('end', '<>', 0)
-            ->where('end', '<', $year . '1')
+            ->where('end', '<', $year . $semesterInt)
             ->delete();
 
         $hosts = HostAvailable::all();
@@ -187,7 +205,7 @@ class deleteOldData extends Command
 
         // Partners
         Partner::where('end', '<>', 0)
-            ->where('end', '<', $year . '1')
+            ->where('end', '<', $year . $semesterInt)
             ->delete();
 
         // Users
